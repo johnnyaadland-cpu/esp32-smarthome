@@ -13,11 +13,11 @@
 #include "icon.h"
 
 // ---- EDIT THESE ----
- const char* WIFI_SSID   = "Aadd-Nettet";
-const char* WIFI_PASS   = "Aurora2016";
-const char* PRINTER_IP  = "192.168.68.121";
-const char* PRINTER_SN  = "0309DA522700208";   // serial number
-const char* ACCESS_CODE = "9958fd2e";          // LAN access code from printer screen
+const char* WIFI_SSID   = "your-wifi";
+const char* WIFI_PASS   = "your-wifi-password";
+const char* PRINTER_IP  = "192.168.1.50";
+const char* PRINTER_SN  = "your-printer-serial"; // serial number
+const char* ACCESS_CODE = "your-lan-access-code";  // LAN access code from printer screen     
 
 #define TOUCH_DEBUG   0   // 1 = print raw + mapped touch coords on Serial
 

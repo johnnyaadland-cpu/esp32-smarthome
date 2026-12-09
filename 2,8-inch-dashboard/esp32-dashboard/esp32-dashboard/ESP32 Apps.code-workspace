@@ -1,0 +1,16 @@
+{
+	"folders": [
+		{
+			"path": ".."
+		},
+		{
+			"name": "esp32-dashboard",
+			"path": "."
+		},
+		{
+			"name": "Bambu Control",
+			"path": "../../Bambu Control"
+		}
+	],
+	"settings": {}
+}

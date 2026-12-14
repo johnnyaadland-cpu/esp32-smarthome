@@ -1,5 +1,5 @@
 // Bambu Lab A1 Mini dashboard for a 2.8" ESP32 touchscreen (ILI9341 240x320, XPT2046)
-// Print screen: state, progress ring, time left, layer, temps, filament color, [Light]
+// Print screen: layer-by-layer progress block in the filament color, time left, layer, temps, [Light]
 // Idle screen:  printer icon, nozzle/bed temps, [Light]
 #include <Arduino.h>
 #include <WiFi.h>
@@ -10,15 +10,14 @@
 #include <Preferences.h>
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
+#include "fonts.h"
 #include "icon.h"
 
-// ---- EDIT THESE ----
-const char* WIFI_SSID   = "your-wifi";
-const char* WIFI_PASS   = "your-wifi-password";
-const char* PRINTER_IP  = "192.168.1.50";
-const char* PRINTER_SN  = "your-printer-serial"; // serial number
-const char* ACCESS_CODE = "your-lan-access-code";  // LAN access code from printer screen     
+// Wi-Fi and printer details live in secrets.h (not committed to git).
+// Copy secrets.example.h to secrets.h and fill it in.
+#include "secrets.h"
 
+// ---- Settings ----
 #define TOUCH_DEBUG   0   // 1 = print raw + mapped touch coords on Serial
 
 // Touch library: 1 = newer XPT2046_Touchscreen (ts.begin(touchSPI)),
@@ -58,8 +57,7 @@ unsigned long lastDraw = 0, lastPushAll = 0;
 int lastKey = -1;
 
 struct Btn { int x, y, w, h; };
-const Btn B_LIGHT_PRINT = {6, 266, 228, 46};
-const Btn B_LIGHT_IDLE  = {6, 252, 228, 60};
+const Btn B_LIGHT = {12, 264, 216, 48};
 
 bool isPrinting() {
   return gstate == "RUNNING" || gstate == "PAUSE" || gstate == "PREPARE" || gstate == "SLICING";
@@ -176,123 +174,169 @@ void connectMqtt() {
   }
 }
 
-// ---------- Drawing ----------
-uint16_t stateColor() {
-  if (gstate == "RUNNING") return TFT_GREEN;
-  if (gstate == "PAUSE")   return TFT_YELLOW;
-  if (gstate == "FAILED")  return TFT_RED;
-  if (gstate == "FINISH")  return TFT_CYAN;
-  return TFT_LIGHTGREY;
-}
+// ---------- Look ----------
+// Enamel faceplate, navy ink, one amber accent (taken from the toolhead mark in the icon).
+#define RGB(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+const uint16_t C_BG    = RGB(232, 236, 241);
+const uint16_t C_INK   = RGB(14, 27, 61);
+const uint16_t C_STEEL = RGB(90, 103, 132);
+const uint16_t C_TRACK = RGB(201, 208, 220);
+const uint16_t C_AMBER = RGB(242, 169, 0);
+const uint16_t C_RED   = RGB(214, 64, 69);
+const uint16_t C_TEAL  = RGB(31, 157, 139);
+const uint16_t C_PANEL = RGB(247, 249, 252);
 
-void drawButton(const Btn& b, const char* label, uint16_t color) {
-  tft.fillRoundRect(b.x, b.y, b.w, b.h, 8, color);
-  tft.setTextDatum(MC_DATUM);
+// Print block (the part that grows layer by layer)
+const int BX = 15, BY = 69, BW = 78, BH = 128;
+int blkPct = -1;
+uint16_t blkCol = 0;
+
+void txt(const String& s, int x, int y, const GFXfont* f, uint16_t c, uint8_t datum = L_BASELINE) {
+  tft.setFreeFont(f);
+  tft.setTextDatum(datum);
   tft.setTextPadding(0);
-  tft.setTextColor(TFT_BLACK, color);
-  tft.drawString(label, b.x + b.w / 2, b.y + b.h / 2, 2);
+  tft.setTextColor(c);              // single color = transparent background
+  tft.drawString(s, x, y);
 }
 
-void drawPrinterIcon(int cx, int top) {
-  tft.fillRoundRect(cx - 70, top + 90, 140, 14, 3, 0x7BEF);      // base
-  tft.fillRect(cx - 38, top + 80, 76, 8, TFT_SKYBLUE);            // bed
-  tft.fillRect(cx - 58, top, 10, 92, 0x4208);                     // Z column
-  tft.fillRect(cx - 58, top + 10, 112, 10, 0x4208);               // X arm
-  tft.fillRect(cx - 14, top + 20, 26, 22, TFT_ORANGE);            // toolhead
-  tft.fillTriangle(cx - 6, top + 42, cx + 4, top + 42, cx - 1, top + 52, TFT_LIGHTGREY); // nozzle
+String fitText(String s, int maxW, const GFXfont* f) {
+  tft.setFreeFont(f);
+  if (tft.textWidth(s) <= maxW) return s;
+  while (s.length() > 1 && tft.textWidth(s + "...") > maxW) s.remove(s.length() - 1);
+  return s + "...";
+}
+
+// Draws "215" followed by a small degree ring; returns the width used
+int drawTemp(float v, int x, int y, const GFXfont* f, uint16_t c, int capH) {
+  char b[8];
+  snprintf(b, sizeof(b), "%.0f", v);
+  txt(b, x, y, f, c);
+  int w = tft.textWidth(b);
+  int cy = y - capH + 2;
+  tft.drawCircle(x + w + 5, cy, 3, c);
+  tft.drawCircle(x + w + 5, cy, 2, c);
+  return w + 12;
+}
+
+// Layer lines: slightly darker than the filament, or lighter if the filament is very dark
+uint16_t lineColor(uint16_t c) {
+  int r = ((c >> 11) & 31) << 3, g = ((c >> 5) & 63) << 2, b = (c & 31) << 3;
+  int lum = (r * 3 + g * 6 + b) / 10;
+  if (lum >= 70) { r = r * 8 / 10; g = g * 8 / 10; b = b * 8 / 10; }
+  else { r += (255 - r) * 28 / 100; g += (255 - g) * 28 / 100; b += (255 - b) * 28 / 100; }
+  return RGB(r, g, b);
+}
+
+void drawBlock(int p, uint16_t fil) {
+  tft.fillRect(BX, BY, BW, BH, C_TRACK);
+  int fh = BH * constrain(p, 0, 100) / 100;
+  if (fh > 0) {
+    int top = BY + BH - fh;
+    tft.fillRect(BX, top, BW, fh, fil);
+    uint16_t lc = lineColor(fil);
+    for (int y = BY + BH - 6; y > top; y -= 6) tft.drawFastHLine(BX, y, BW, lc);
+    tft.drawFastHLine(BX, top, BW, C_INK);
+  }
+  blkPct = p;
+  blkCol = fil;
+}
+
+void drawButton() {
+  tft.fillRoundRect(B_LIGHT.x, B_LIGHT.y, B_LIGHT.w, B_LIGHT.h, 10, C_INK);
+  tft.fillRoundRect(B_LIGHT.x + 3, B_LIGHT.y + 3, B_LIGHT.w - 6, B_LIGHT.h - 6, 7, lightOn ? C_AMBER : C_PANEL);
+  txt(lightOn ? "Light on" : "Light off", B_LIGHT.x + B_LIGHT.w / 2, B_LIGHT.y + 30, FONT_MD, C_INK, C_BASELINE);
 }
 
 void drawFull() {
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextPadding(0);
-  uint16_t lightCol = lightOn ? TFT_YELLOW : 0x7BEF;
-  const char* lightLbl = lightOn ? "Light ON" : "Light OFF";
-
+  tft.fillScreen(C_BG);
+  blkPct = -1;
   if (isPrinting()) {
-    drawButton(B_LIGHT_PRINT, lightLbl, lightCol);
-    tft.drawSmoothArc(120, 100, 50, 39, 0, 360, 0x2104, TFT_BLACK);
+    tft.fillRoundRect(12, 66, 84, 134, 6, C_INK);       // frame of the print block
+    tft.fillRoundRect(8, 198, 92, 10, 3, C_INK);        // print bed
+    tft.fillRect(12, 214, 216, 2, C_TRACK);
   } else {
-    tft.pushImage(120 - ICON_W / 2, 42, ICON_W, ICON_H, printerIcon);
-    tft.drawRoundRect(10, 160, 105, 78, 8, TFT_ORANGE);
-    tft.drawRoundRect(125, 160, 105, 78, 8, TFT_SKYBLUE);
-    tft.setTextDatum(TC_DATUM);
-    tft.setTextColor(TFT_ORANGE, TFT_BLACK);
-    tft.drawString("Nozzle", 62, 166, 2);
-    tft.setTextColor(TFT_SKYBLUE, TFT_BLACK);
-    tft.drawString("Bed", 177, 166, 2);
-    drawButton(B_LIGHT_IDLE, lightLbl, lightCol);
+    tft.pushImage(65, 40, ICON_W, ICON_H, printerIcon);
+    tft.fillRect(12, 160, 216, 2, C_TRACK);
   }
+  drawButton();
 }
 
 void drawValues() {
   char buf[40];
   if (isPrinting()) {
-    tft.setTextDatum(TL_DATUM);
-    tft.setTextPadding(220);
-    tft.setTextColor(stateColor(), TFT_BLACK);
-    tft.drawString(gstate, 10, 6, 4);
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawString(fname.length() > 26 ? fname.substring(0, 26) : fname, 10, 34, 2);
+    // Status band
+    uint16_t band = C_INK, bandText = C_BG;
+    const char* label = "Printing";
+    if (gstate == "PAUSE") { band = C_AMBER; bandText = C_INK; label = "Paused"; }
+    else if (gstate != "RUNNING") { band = C_STEEL; label = "Preparing"; }
+    tft.fillRect(0, 0, 240, 34, band);
+    txt(label, 12, 24, FONT_MD, bandText);
 
-    if (pct > 0) tft.drawSmoothArc(120, 100, 50, 39, 0, (pct * 360) / 100, stateColor(), 0x2104);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextPadding(60);
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    // File name
+    tft.fillRect(0, 38, 240, 24, C_BG);
+    txt(fitText(fname, 216, FONT_SM), 12, 57, FONT_SM, C_INK);
+
+    // Filament (also colors the print block)
+    uint16_t fil = C_AMBER;
+    String type, slot;
+    bool haveFil = currentFilament(fil, type, slot);
+    if (!haveFil) fil = C_AMBER;
+
+    if (pct != blkPct || fil != blkCol) drawBlock(pct, fil);
+
+    // Right column
+    tft.fillRect(104, 66, 136, 146, C_BG);
+    if (remainMin >= 60) snprintf(buf, sizeof(buf), "%dh %02dm", remainMin / 60, remainMin % 60);
+    else snprintf(buf, sizeof(buf), "%dm", remainMin);
+    txt(buf, 110, 98, FONT_LG, C_INK);
+    txt("remaining", 110, 118, FONT_SM, C_STEEL);
     snprintf(buf, sizeof(buf), "%d%%", pct);
-    tft.drawString(buf, 120, 100, 4);
+    txt(buf, 110, 148, FONT_MD, C_INK);
+    if (layers > 0) snprintf(buf, sizeof(buf), "Layer %d of %d", layer, layers);
+    else snprintf(buf, sizeof(buf), "Layer %d", layer);
+    txt(buf, 110, 168, FONT_SM, C_STEEL);
 
-    tft.setTextPadding(220);
-    snprintf(buf, sizeof(buf), "%dh %02dm left", remainMin / 60, remainMin % 60);
-    tft.drawString(buf, 120, 166, 4);
-    snprintf(buf, sizeof(buf), "Layer %d / %d", layer, layers);
-    tft.drawString(buf, 120, 188, 2);
-
-    tft.setTextDatum(TL_DATUM);
-    tft.setTextPadding(110);
-    tft.setTextColor(TFT_ORANGE, TFT_BLACK);
-    snprintf(buf, sizeof(buf), "Nozzle %.0f/%.0f", nozzle, nozzleT);
-    tft.drawString(buf, 10, 206, 2);
-    tft.setTextColor(TFT_SKYBLUE, TFT_BLACK);
-    snprintf(buf, sizeof(buf), "Bed %.0f/%.0f", bed, bedT);
-    tft.drawString(buf, 125, 206, 2);
-
-    // Filament: color swatch + material + slot
-    uint16_t col;
-    String type, label;
-    tft.fillRect(10, 230, 220, 28, TFT_BLACK);
-    if (currentFilament(col, type, label)) {
-      tft.fillRoundRect(10, 231, 40, 26, 5, col);
-      tft.drawRoundRect(10, 231, 40, 26, 5, TFT_WHITE);
-      tft.setTextPadding(170);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      String txt = (type.length() ? type : String("Filament")) + "  " + label;
-      tft.drawString(txt, 58, 237, 2);
+    tft.fillCircle(122, 190, 9, haveFil ? fil : C_TRACK);
+    tft.drawCircle(122, 190, 9, C_INK);
+    tft.drawCircle(122, 190, 8, C_INK);
+    if (haveFil) {
+      txt(type.length() ? type : String("Filament"), 138, 189, FONT_MD, C_INK);
+      txt(slot, 138, 206, FONT_SM, C_STEEL);
     } else {
-      tft.setTextPadding(220);
-      tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-      tft.drawString("Filament: unknown", 10, 237, 2);
+      txt("Filament", 138, 189, FONT_MD, C_STEEL);
+      txt("not reported", 138, 206, FONT_SM, C_STEEL);
     }
-  } else {
-    const char* label = gstate == "FINISH" ? "Print finished"
-                      : gstate == "FAILED" ? "Print failed"
-                      : gstate == "IDLE"   ? "Idle" : gstate.c_str();
-    tft.setTextDatum(TC_DATUM);
-    tft.setTextPadding(220);
-    tft.setTextColor(stateColor(), TFT_BLACK);
-    tft.drawString(label, 120, 8, 4);
 
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextPadding(90);
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    snprintf(buf, sizeof(buf), "%.0f C", nozzle);
-    tft.drawString(buf, 62, 196, 4);
-    snprintf(buf, sizeof(buf), "%.0f C", bed);
-    tft.drawString(buf, 177, 196, 4);
-    tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-    snprintf(buf, sizeof(buf), "target %.0f", nozzleT);
-    tft.drawString(buf, 62, 224, 2);
-    snprintf(buf, sizeof(buf), "target %.0f", bedT);
-    tft.drawString(buf, 177, 224, 2);
+    // Temperatures
+    tft.fillRect(0, 218, 240, 42, C_BG);
+    tft.fillRect(120, 222, 1, 36, C_TRACK);
+    txt("Nozzle", 12, 232, FONT_SM, C_STEEL);
+    int w = drawTemp(nozzle, 12, 254, FONT_MD, C_INK, 16);
+    snprintf(buf, sizeof(buf), "/ %.0f", nozzleT);
+    txt(buf, 12 + w, 254, FONT_SM, C_STEEL);
+    txt("Bed", 128, 232, FONT_SM, C_STEEL);
+    w = drawTemp(bed, 128, 254, FONT_MD, C_INK, 16);
+    snprintf(buf, sizeof(buf), "/ %.0f", bedT);
+    txt(buf, 128 + w, 254, FONT_SM, C_STEEL);
+  } else {
+    uint16_t band = C_STEEL, bandText = C_BG;
+    const char* label = "Waiting for printer";
+    if (gstate == "IDLE")        { band = C_INK;  label = "Ready"; }
+    else if (gstate == "FINISH") { band = C_TEAL; bandText = C_PANEL; label = "Print finished"; }
+    else if (gstate == "FAILED") { band = C_RED;  bandText = C_PANEL; label = "Print failed"; }
+    tft.fillRect(0, 0, 240, 34, band);
+    txt(label, 12, 24, FONT_MD, bandText);
+
+    tft.fillRect(0, 166, 240, 84, C_BG);
+    tft.fillRect(120, 170, 1, 74, C_TRACK);
+    txt("Nozzle", 12, 184, FONT_SM, C_STEEL);
+    drawTemp(nozzle, 12, 218, FONT_LG, C_INK, 22);
+    if (nozzleT > 0) snprintf(buf, sizeof(buf), "target %.0f", nozzleT); else snprintf(buf, sizeof(buf), "heater off");
+    txt(buf, 12, 240, FONT_SM, C_STEEL);
+    txt("Bed", 128, 184, FONT_SM, C_STEEL);
+    drawTemp(bed, 128, 218, FONT_LG, C_INK, 22);
+    if (bedT > 0) snprintf(buf, sizeof(buf), "target %.0f", bedT); else snprintf(buf, sizeof(buf), "heater off");
+    txt(buf, 128, 240, FONT_SM, C_STEEL);
   }
   tft.setTextPadding(0);
 }
@@ -330,14 +374,11 @@ void saveCal() {
 }
 
 void drawTarget(int x, int y, const char* msg) {
-  tft.fillScreen(TFT_BLACK);
-  tft.drawCircle(x, y, 10, TFT_WHITE);
-  tft.drawFastHLine(x - 16, y, 33, TFT_WHITE);
-  tft.drawFastVLine(x, y - 16, 33, TFT_WHITE);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextPadding(0);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString(msg, 120, 160, 2);
+  tft.fillScreen(C_BG);
+  tft.drawCircle(x, y, 10, C_INK);
+  tft.drawFastHLine(x - 16, y, 33, C_INK);
+  tft.drawFastVLine(x, y - 16, 33, C_INK);
+  txt(msg, 120, 160, FONT_SM, C_STEEL, C_BASELINE);
 }
 
 // Wait for a tap and return the averaged raw reading
@@ -400,7 +441,7 @@ void handleTouch() {
   Serial.printf("touch raw %d,%d -> %d,%d\n", p.x, p.y, x, y);
 #endif
 
-  if (hit(isPrinting() ? B_LIGHT_PRINT : B_LIGHT_IDLE, x, y)) sendLight(!lightOn);
+  if (hit(B_LIGHT, x, y)) sendLight(!lightOn);
 }
 
 // ---------- Main ----------
@@ -411,8 +452,8 @@ void setup() {
   tft.setRotation(0);               // portrait 240x320
   pinMode(TFT_BL, OUTPUT);
   digitalWrite(TFT_BL, HIGH);
-  tft.fillScreen(TFT_BLACK);
-  tft.drawString("Connecting...", 10, 10, 4);
+  tft.fillScreen(C_BG);
+  txt("Starting...", 12, 60, FONT_MD, C_INK);
 
 #if TOUCH_LIB_NEW
   touchSPI.begin(T_CLK, T_MISO, T_MOSI, T_CS);
@@ -426,18 +467,15 @@ void setup() {
   loadCal();
   bool redo = !calLoaded;
   if (calLoaded) {
-    tft.fillScreen(TFT_BLACK);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawString("Hold finger on screen", 120, 150, 2);
-    tft.drawString("to recalibrate touch", 120, 170, 2);
+    tft.fillScreen(C_BG);
+    txt("Hold a finger on the screen", 120, 150, FONT_SM, C_INK, C_BASELINE);
+    txt("to recalibrate touch", 120, 172, FONT_SM, C_STEEL, C_BASELINE);
     unsigned long t0 = millis();
     while (millis() - t0 < 2000) { if (ts.touched()) { redo = true; break; } delay(20); }
   }
   if (redo) calibrate();
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextDatum(TL_DATUM);
-  tft.drawString("Connecting...", 10, 10, 4);
+  tft.fillScreen(C_BG);
+  txt("Connecting to printer...", 12, 60, FONT_MD, C_INK);
 
   topicReport  = String("device/") + PRINTER_SN + "/report";
   topicRequest = String("device/") + PRINTER_SN + "/request";

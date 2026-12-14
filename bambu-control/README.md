@@ -5,14 +5,14 @@ A small status display for a Bambu Lab A1 Mini, running on a 2.8" ESP32 touchscr
 ## Features
 
 **While printing**
-- Print state, file name and a progress ring with percentage
-- Time remaining and layer count
+- Print state, file name and a progress block that fills layer by layer in the color of the filament being used
 - Nozzle and bed temperatures (current / target)
 - Current filament: color swatch, material and slot (AMS lite or external spool)
+- Percentage, time remaining and layer count
 - Touch button to turn the printer light on/off
 
 **When idle**
-- Printer icon with nozzle and bed temperatures
+- Printer icon with nozzle and bed temperatures (shows "heater off" when there is no target)
 - "Print finished" / "Print failed" status
 - Touch button to turn the printer light on/off
 
@@ -25,7 +25,7 @@ A small status display for a Bambu Lab A1 Mini, running on a 2.8" ESP32 touchscr
 
 1. Install [PlatformIO](https://platformio.org/) (VS Code extension).
 2. Clone the repo and open the folder in VS Code.
-3. Edit the settings at the top of `src/main.cpp`:
+3. Copy `src/secrets.example.h` to `src/secrets.h` and fill in your details:
    ```cpp
    const char* WIFI_SSID   = "your-wifi";
    const char* WIFI_PASS   = "your-wifi-password";
@@ -33,10 +33,8 @@ A small status display for a Bambu Lab A1 Mini, running on a 2.8" ESP32 touchscr
    const char* PRINTER_SN  = "your-printer-serial";
    const char* ACCESS_CODE = "your-lan-access-code";
    ```
-   The serial number and LAN access code are in the printer's network settings.
+   The serial number and LAN access code are in the printer's network settings. `secrets.h` is in `.gitignore`, so your passwords are not committed.
 4. Build and upload.
-
-**Do not commit your Wi-Fi password or access code.**
 
 ### Touch calibration
 
@@ -54,6 +52,7 @@ The ESP32 connects to the printer's MQTT broker (`mqtts://<printer-ip>:8883`, us
 
 ## Notes
 
-- The printer's idle icon lives in `src/icon.h` as a 110x110 RGB565 array. Replace it with any image of the same size, converted to RGB565.
+- The idle icon lives in `src/icon.h` as a 110x110 RGB565 array. If you replace it, flatten the image onto the background color `RGB(232, 236, 241)` first, because transparent pixels would turn black.
+- Fonts are in `src/fonts.h` (Barlow Semi Condensed, SIL Open Font License, converted with Adafruit's `fontconvert`). `platformio.ini` needs `-DLOAD_GFXFF=1` for them.
 - Pause/stop are not included. Newer Bambu firmware may block them over LAN unless Developer Mode is on.
 - The ESP32 uses an insecure TLS connection (the printer has a self-signed certificate), so only use this on a network you trust.

@@ -2,6 +2,8 @@
 
 A small status display for a Bambu Lab A1 Mini, running on a 2.8" ESP32 touchscreen board (ILI9341, 240x320, XPT2046 touch). It talks to the printer over your local network using MQTT.
 
+![Preview](assets/preview.png)
+
 ## Features
 
 **While printing**

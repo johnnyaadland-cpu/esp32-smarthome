@@ -11,7 +11,7 @@
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
 #include "fonts.h"
-#include "icon.h"
+#include "icon.h"  // printer icon (240x240 RGB565 array)
 
 // Wi-Fi and printer details live in secrets.h (not committed to git).
 // Copy secrets.example.h to secrets.h and fill it in.
@@ -255,7 +255,7 @@ void drawFull() {
     tft.fillRoundRect(8, 198, 92, 10, 3, C_INK);        // print bed
     tft.fillRect(12, 214, 216, 2, C_TRACK);
   } else {
-    tft.pushImage(65, 40, ICON_W, ICON_H, printerIcon);
+    tft.pushImage((240 - ICON_W) / 2, 40, ICON_W, ICON_H, printerIcon);
     tft.fillRect(12, 160, 216, 2, C_TRACK);
   }
   drawButton();

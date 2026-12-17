@@ -54,7 +54,7 @@ The ESP32 connects to the printer's MQTT broker (`mqtts://<printer-ip>:8883`, us
 
 ## Notes
 
-- The idle icon lives in `src/icon.h` as a 110x110 RGB565 array. If you replace it, flatten the image onto the background color `RGB(232, 236, 241)` first, because transparent pixels would turn black.
+- The idle icon lives in `src/icon.h` as an RGB565 array. If you replace it, flatten the image onto the background color `RGB(232, 236, 241)` first, because transparent pixels would turn black.
 - Fonts are in `src/fonts.h` (Barlow Semi Condensed, SIL Open Font License, converted with Adafruit's `fontconvert`). `platformio.ini` needs `-DLOAD_GFXFF=1` for them.
 - Pause/stop are not included. Newer Bambu firmware may block them over LAN unless Developer Mode is on.
 - The ESP32 uses an insecure TLS connection (the printer has a self-signed certificate), so only use this on a network you trust.

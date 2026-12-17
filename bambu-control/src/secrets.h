@@ -1,9 +1,10 @@
 // Wi-Fi and printer details.
-// Your own values. This file is listed in .gitignore and is never committed.
+// Copy this file to secrets.h (same folder) and fill in your own values.
+// secrets.h is listed in .gitignore, so it is never committed.
 #pragma once
 
- const char* WIFI_SSID   = "Aadd-Nettet";
-const char* WIFI_PASS   = "Aurora2016";
-const char* PRINTER_IP  = "192.168.68.121";
-const char* PRINTER_SN  = "0309DA522700208";   // serial number
-const char* ACCESS_CODE = "9958fd2e";          // LAN access code from printer screen
+const char* WIFI_SSID   = "your-wifi";
+const char* WIFI_PASS   = "your-wifi-password";
+const char* PRINTER_IP  = "192.168.1.50";
+const char* PRINTER_SN  = "0309XXXXXXXXXXX";   // serial number
+const char* ACCESS_CODE = "12345678";          // LAN access code from the printer's network settings

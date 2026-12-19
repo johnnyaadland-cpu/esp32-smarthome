@@ -1,0 +1,38 @@
+name: Sync Bambu Control 5 assets
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "bambu-control/assets/**"
+
+permissions:
+  contents: write
+
+jobs:
+  sync-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync changed assets
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: python3 .github/scripts/sync_bambu_assets.py "$BEFORE" "$AFTER"
+
+      - name: Commit and push when target changes
+        run: |
+          git add -- bambu-control-5/assets/
+          if git diff --cached --quiet -- bambu-control-5/assets/; then
+            echo "Bambu Control 5 assets are already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Sync Bambu Control assets to 5-inch app"
+          git push origin "HEAD:${GITHUB_REF#refs/heads/}"

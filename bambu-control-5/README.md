@@ -47,4 +47,8 @@ The report parser is permissive and preserves state across partial MQTT updates.
 - `assets/` and `tools/` — copied project artwork and icon-maker utility.
 - `src/secrets.example.h` — safe configuration template.
 
+## Shared assets
+
+Pushes that change files under `bambu-control/assets/` trigger `.github/workflows/sync-bambu-control-5-assets.yml`. It copies or updates only changed source asset paths in `bambu-control-5/assets/`, removes matching target files when source assets are deleted, and leaves variant-only assets and unrelated files alone. A commit is created only when the target assets differ; that commit touches only `bambu-control-5/assets/`, so it does not retrigger the workflow. The workflow must be present on a branch for GitHub to run it there; default-branch asset updates will not sync until this workflow is added to the default branch.
+
 The original `bambu-control/` project is not modified by this variant.

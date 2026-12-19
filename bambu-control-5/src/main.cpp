@@ -21,14 +21,17 @@ constexpr uint16_t Color(uint8_t red, uint8_t green, uint8_t blue) {
   return static_cast<uint16_t>(((red & 0xF8) << 8) | ((green & 0xFC) << 3) | (blue >> 3));
 }
 
-constexpr uint16_t Background = Color(232, 236, 241);
-constexpr uint16_t Panel = Color(247, 249, 252);
-constexpr uint16_t Ink = Color(14, 27, 61);
-constexpr uint16_t Muted = Color(90, 103, 132);
-constexpr uint16_t Track = Color(201, 208, 220);
+constexpr uint16_t Background = Color(13, 17, 23);
+constexpr uint16_t Header = Color(22, 27, 34);
+constexpr uint16_t Panel = Color(22, 27, 34);
+constexpr uint16_t Ink = Color(230, 237, 243);
+constexpr uint16_t DarkInk = Color(13, 17, 23);
+constexpr uint16_t Muted = Color(139, 148, 158);
+constexpr uint16_t Track = Color(48, 54, 61);
+constexpr uint16_t ButtonIdle = Color(33, 38, 45);
 constexpr uint16_t Amber = Color(242, 169, 0);
-constexpr uint16_t Green = Color(31, 157, 139);
-constexpr uint16_t Red = Color(214, 64, 69);
+constexpr uint16_t Green = Color(63, 185, 80);
+constexpr uint16_t Red = Color(248, 81, 73);
 constexpr uint16_t White = Color(255, 255, 255);
 
 constexpr uint16_t Gt911Address = Board::TouchAddress;
@@ -77,10 +80,10 @@ void text(int x, int y, uint8_t size, uint16_t color, const String& value) {
 }
 
 void drawButton(int x, int y, int width, int height, const String& label, bool active = false) {
-  display->fillRoundRect(x, y, width, height, 12, active ? Amber : Ink);
-  display->drawRoundRect(x, y, width, height, 12, Ink);
+  display->fillRoundRect(x, y, width, height, 12, active ? Amber : ButtonIdle);
+  display->drawRoundRect(x, y, width, height, 12, Track);
   display->setTextSize(2);
-  display->setTextColor(active ? Ink : White);
+  display->setTextColor(active ? DarkInk : Ink);
   int textWidth = display->width() > 0 ? label.length() * 12 : 0;
   display->setCursor(x + (width - textWidth) / 2, y + (height - 16) / 2);
   display->print(label);
@@ -108,12 +111,20 @@ String printerStatus() {
   return printer.state;
 }
 
+uint16_t printerStatusColor() {
+  if (printer.state == "FAILED") return Red;
+  if (printer.state == "FINISH" || printer.state == "IDLE") return Green;
+  if (printer.state == "RUNNING" || printer.state == "PAUSE" ||
+      printer.state == "PREPARE" || printer.state == "SLICING") return Amber;
+  return Muted;
+}
+
 bool reportIsRecent() {
   return lastReport && millis() - lastReport < 15000;
 }
 
 void drawHeader() {
-  display->fillRect(0, 0, Board::Width, 72, Ink);
+  display->fillRect(0, 0, Board::Width, 72, Header);
   text(24, 20, 3, White, "BAMBU CONTROL");
   drawButton(436, 14, 100, 44, "PRINT", currentScreen == Screen::Print);
   drawButton(546, 14, 100, 44, "AMS", currentScreen == Screen::Ams);
@@ -147,7 +158,7 @@ void drawPrintScreen() {
       : String(printer.layer));
 
   drawCard(294, 92, 482, 100, "PRINTER STATUS");
-  text(314, 144, 3, Ink, printerStatus());
+  text(314, 144, 3, printerStatusColor(), printerStatus());
   String fileName = printer.fileName.length() ? printer.fileName : "No active job";
   if (fileName.length() > 36) fileName = fileName.substring(0, 33) + "...";
   text(314, 172, 2, Muted, fileName);
@@ -220,23 +231,28 @@ void drawAmsScreen() {
 void drawSystemScreen() {
   drawHeader();
   drawCard(24, 96, 360, 210, "NETWORK");
+  const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  const bool mqttConnected = mqtt.connected();
   text(44, 146, 2, Muted, "Wi-Fi");
-  text(180, 146, 2, Ink, WiFi.status() == WL_CONNECTED ? "Connected" : "Disconnected");
+  text(180, 146, 2, wifiConnected ? Green : Red, wifiConnected ? "Connected" : "Disconnected");
   text(44, 184, 2, Muted, "IP address");
-  text(180, 184, 2, Ink, WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "--");
+  text(180, 184, 2, Ink, wifiConnected ? WiFi.localIP().toString() : "--");
   text(44, 222, 2, Muted, "Signal");
-  text(180, 222, 2, Ink, WiFi.status() == WL_CONNECTED
+  text(180, 222, 2, Ink, wifiConnected
       ? String(WiFi.RSSI()) + " dBm" : "--");
   text(44, 260, 2, Muted, "MQTT");
-  text(180, 260, 2, Ink, mqtt.connected() ? "Connected" : "Disconnected");
+  text(180, 260, 2, mqttConnected ? Green : Red, mqttConnected ? "Connected" : "Disconnected");
   text(44, 284, 1, Muted, "Printer report");
-  text(180, 284, 1, Ink, lastReportError.length() ? "Invalid report" : reportIsRecent() ? "Recent" : "Waiting");
+  const bool reportInvalid = lastReportError.length() > 0;
+  const bool reportRecent = reportIsRecent();
+  text(180, 284, 1, reportInvalid ? Red : reportRecent ? Green : Muted,
+      reportInvalid ? "Invalid report" : reportRecent ? "Recent" : "Waiting");
 
   drawCard(404, 96, 372, 210, "PRINTER");
   text(424, 146, 2, Muted, "Model support");
   text(424, 180, 1, Ink, "A1 Mini verified; other models unverified");
   text(424, 222, 2, Muted, "State");
-  text(424, 256, 3, Ink, printerStatus());
+  text(424, 256, 3, printerStatusColor(), printerStatus());
   text(424, 298, 2, Muted, "Serial");
   text(520, 298, 2, Ink, PRINTER_SN);
 

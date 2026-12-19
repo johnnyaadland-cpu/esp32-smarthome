@@ -5,11 +5,11 @@ A small collection of projects for my 3D printer and desk gadgets.
 ## Apps
 
 ### Bambu Control
-Control and monitor a Bambu Lab printer from one place. Shows print status, progress and temperatures, and lets you start, pause or stop jobs.
+Control and monitor a Bambu Lab printer from one place. The original 2.8" ESP32 dashboard shows print status, progress and temperatures.
 
-- **Platform:** _(web / ESP32 / other)_
+- **Platform:** ESP32
 - **Connects to:** Bambu printer over local network (MQTT)
-- **Status:** _(idea / in progress / working)_
+- **Status:** in progress
 
 ### 2.8" Dashboard
 A compact dashboard for a 2.8 inch ESP32 display. Shows glanceable info such as time, weather and status.
@@ -17,6 +17,13 @@ A compact dashboard for a 2.8 inch ESP32 display. Shows glanceable info such as 
 - **Platform:** ESP32 with 2.8" display
 - **Data sources:** _(weather API, Home Assistant, Bambu Control, etc.)_
 - **Status:** _(idea / in progress / working)_
+
+### Bambu Control 5 — 5-inch
+A separate, larger-screen Bambu printer dashboard in [`bambu-control-5/`](bambu-control-5/) for the Guition ESP32-S3 5-inch 800×480 capacitive-touch display. Adds expanded telemetry, AMS inventory, chamber-light and display settings.
+
+- **Platform:** Guition ESP32-S3 with PSRAM
+- **Connects to:** Bambu printer over local network (MQTT)
+- **Status:** in progress; A1 Mini is the only printer available for hardware verification
 
 ## Getting started
 
